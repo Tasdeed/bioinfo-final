@@ -10,6 +10,20 @@ This project looks for genes in dilated cardiomyopathy (DCM) that could be targe
   - DCM association / genetic support.
 - **Output:** a ranked table and figures of DE genes with their targetability score and known drug interactions.
 
+## Main result figure
+
+The volcano plot of all annotated genes is the main display of the results:
+[`results/figures/05_volcano_tractable.png`](results/figures/05_volcano_tractable.png)
+(made by `scripts/05_rank_targets_figures.R`).
+
+![Volcano plot with tractable candidate targets highlighted](results/figures/05_volcano_tractable.png)
+
+- Each dot is a protein-coding gene; x = log2 fold change (DCM / NF), y = -log10 adjusted p-value.
+- Red = the final candidates: significant, up in DCM and small-molecule tractable (Open Targets score of 4 or more).
+- Blue = other significant genes (including down-regulated ones); grey = not significant.
+- The ten top-ranked candidates are labelled. The full ranked list is in
+  [`results/tables/final_candidate_targets.csv`](results/tables/final_candidate_targets.csv).
+
 ## Reproducing the analysis step by step
 
 Every step is a separate script, run by hand **from the repository root**, in order.

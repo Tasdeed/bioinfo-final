@@ -1,3 +1,3 @@
 step,n_before,n_kept,n_lost,pct_lost
-DE genes -> OT target,19085,18317,768,4.024102698454284
-OT target -> protein-coding,18317,14489,3828,20.898618769449147
+DE genes -> OT target,17092,16501,591,3.4577580154458225
+OT target -> protein-coding,16501,13798,2703,16.380825404520937

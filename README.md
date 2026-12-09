@@ -89,7 +89,7 @@ the script again: finished files are kept, and each file is retried up to 6 time
 | 8. Open Targets annotation | `Rscript scripts/04_annotate_opentargets.R` | `results/tables/de_annotated_opentargets.csv`, `results/tables/id_loss_summary.csv` |
 | 9. Ranking and figures | `Rscript scripts/05_rank_targets_figures.R` | `results/tables/final_candidate_targets.csv`, `results/figures/05_*.png` |
 
-**Run time:** the whole analysis (steps 02–05) takes a few minutes under R 4.5.2; step 03 takes about 100 seconds.
+**Run time:** the whole analysis (steps 02–05) takes a few minutes under R 4.5.2; step 03 takes about 20+ minutes on Cocalc.
 (With newer limma/edgeR from R 4.6 / Bioconductor 3.24, step 03 took about 23 minutes and the numbers below
 differed, e.g. 19,085 genes kept. Use R 4.5.x with the committed `renv.lock` to match them.)
 

@@ -10,8 +10,6 @@ This project looks for genes in dilated cardiomyopathy (DCM) that could be targe
   - DCM association / genetic support.
 - **Output:** a ranked table and figures of DE genes with their targetability score and known drug interactions.
 
-> **Status:** all steps (00–05) are complete; decisions are recorded in the decision log below.
-
 ## Reproducing the analysis step by step
 
 Every step is a separate script, run by hand **from the repository root**, in order.

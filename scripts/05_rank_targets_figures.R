@@ -56,7 +56,8 @@ write_csv(final_table, file.path(PATHS$tables, "final_candidate_targets.csv"))
 
 # ---- 4. Figures (fixed sizes so re-runs give identical images) --------------------------
 # 05-d: Volcano of all annotated genes, sig and top 10 labeled
-annotated$category <- ifelse(annotated$significant & annotated$sm_score >= sm_score_cutoff,
+annotated$category <- ifelse(annotated$significant & annotated$direction == "up" &
+                               annotated$sm_score >= sm_score_cutoff,
                              "Significant + tractable",
                              ifelse(annotated$significant, "Significant", "Not significant"))
 top10 <- head(final_table, 10)
@@ -75,11 +76,11 @@ ggsave(file.path(PATHS$figures, "05_volcano_tractable.png"), p, width = 7, heigh
 top25 <- head(final_table, 25)
 top25$approvedSymbol <- factor(top25$approvedSymbol, levels = rev(top25$approvedSymbol))
 
-p <- ggplot(top25, aes(x = logFC, y = approvedSymbol, size = -log10(adj.P.Val), colour = known_drug)) +
+p <- ggplot(top25, aes(x = logFC, y = approvedSymbol, size = -log10(adj.P.Val), colour = dcm_evidence)) +
   geom_point() +
   scale_colour_manual(values = c("N" = "grey50", "Y" = "red3")) +
   labs(x = "log2 fold change (DCM / NF)", y = NULL,
-       size = "-log10 adj. p-value", colour = "Known drug") +
+       size = "-log10 adj. p-value", colour = "DCM evidence\nin Open Targets") +
   theme_bw()
 ggsave(file.path(PATHS$figures, "05_candidates.png"), p, width = 7, height = 6, dpi = 300)
 

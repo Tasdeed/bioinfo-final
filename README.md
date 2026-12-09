@@ -109,7 +109,7 @@ the script again: finished files are kept, and each file is retried up to 6 time
 | 8. Open Targets annotation | `Rscript scripts/04_annotate_opentargets.R` | `results/tables/de_annotated_opentargets.csv`, `results/tables/id_loss_summary.csv` |
 | 9. Ranking and figures | `Rscript scripts/05_rank_targets_figures.R` | `results/tables/final_candidate_targets.csv`, `results/figures/05_*.png` |
 
-**Run time:** the whole analysis (steps 02–05) takes a few minutes under R 4.5.2; step 03 takes about 20+ minutes on Cocalc.
+**Run time:** steps 02, 04 and 05 take seconds to a few minutes. Step 03 depends on the machine: about 100 seconds on a MacBook (Apple Silicon) with R 4.5.2, but 20+ minutes on CoCalc.
 (With newer limma/edgeR from R 4.6 / Bioconductor 3.24, step 03 took about 23 minutes and the numbers below
 differed, e.g. 19,085 genes kept. Use R 4.5.x with the committed `renv.lock` to match them.)
 
@@ -191,7 +191,7 @@ repository; see [data/raw/README.md](data/raw/README.md) for details and attribu
 | 02-e | Expression filter thresholds | `filterByExpr` defaults (min.count 10, min.total.count 15) | Standard edgeR recommendation; keeps 17,092 of 57,773 genes |
 | 02-g | Protein-coding restriction | Applied in step 04 (after the Open Targets join), not in step 02 | Biotype comes from Open Targets; non-coding genes cannot be drugged as protein targets |
 | 02-i | Outlier samples removed | None | MDS plots showed no clear outliers |
-| 03-b | voom vs voomWithQualityWeights | `voomLmFit(sample.weights = TRUE)` | limma's recommended replacement; down-weights noisy samples. Takes about 100 s under R 4.5.2 (about 23 min with limma 4.0 on R 4.6) |
+| 03-b | voom vs voomWithQualityWeights | `voomLmFit(sample.weights = TRUE)` | limma's recommended replacement; down-weights noisy samples. Takes about 100 s on a local Apple Silicon Mac and 20+ min on CoCalc (R 4.5.2); about 23 min with limma 4.0 on R 4.6 |
 | 03-c | eBayes vs treat | `eBayes`, with the fold-change cutoff applied afterwards | Standard moderated test; threshold set in 03-e |
 | 03-e | FDR / logFC cutoffs | BH FDR < 0.05 and abs(log2FC) ≥ log2(1.5) | Set before looking at results. The fold-change rule removes many highly significant but small effects (2,051 significant genes) |
 | 04-a | Handling of unmapped Ensembl IDs | Counted and listed, then dropped; non-protein-coding genes also dropped | 591 IDs (3.5%) have no Open Targets match (likely retired since Ensembl v75); drugs target proteins |

@@ -5,9 +5,6 @@
 # Input:   data/raw/magnet/Counts.csv.gz, data/raw/magnet/phenoData.csv
 # Output:  data/processed/dge_filtered.rds, results/figures/02_*.png
 #
-# SKELETON: every line marked TODO is a decision for you to make and code.
-# Each TODO currently stops the script with stop("TODO ...") so it fails loudly
-# until you replace it. Record each decision (and why) in the README decision log.
 
 source("scripts/utils.R")
 suppressPackageStartupMessages({
@@ -21,18 +18,19 @@ set.seed(1)
 # ---- 0. Load inputs ------------------------------------------------------------
 counts <- read_csv(file.path(PATHS$magnet, "Counts.csv.gz"), show_col_types = FALSE, progress = FALSE, name_repair = "minimal")
 count_mat <- as.matrix(counts[, -1])
-rownames(count_mat) <- counts[[1]]          # Ensembl v75 gene IDs (unversioned)
+rownames(count_mat) <- counts[[1]]          # Ensembl v75 gene IDs
 pheno <- read_csv(file.path(PATHS$magnet, "phenoData.csv"), show_col_types = FALSE)
-# Columns you will use: sample_name, etiology (DCM/NF/HCM/PPCM), age, gender, race,
-# RIN, TIN.median., Library.Pool. (LVEF is missing for many samples; not a covariate.)
 
 # ---- 1. Keep DCM and non-failing (NF) samples -----------------------------------
-# TODO 02-a: Subset `pheno` to etiology DCM and NF (drop HCM and PPCM), and make
-#   etiology a factor with NF FIRST, so later logFC = log2(DCM / NF).
-#   Hint: filter(etiology %in% c("NF", "DCM")) |> mutate(etiology = factor(etiology, levels = c("NF", "DCM")))
-pheno_sub <- stop("TODO 02-a: subset pheno to DCM + NF and set NF as the reference level")
+# 02-a: Keep only the DCM and NF rows (drop HCM and PPCM)
+rows_to_keep <- pheno$etiology %in% c("NF", "DCM")
+pheno_sub <- pheno[rows_to_keep, ]
 
-count_sub <- count_mat[, pheno_sub$sample_name]   # columns in the same order as the metadata rows
+# Make etiology a factor with NF listed first
+pheno_sub$etiology <- factor(pheno_sub$etiology, levels = c("NF", "DCM"))
+
+# Select the count columns 
+count_sub <- count_mat[, pheno_sub$sample_name]
 stopifnot(
   identical(colnames(count_sub), pheno_sub$sample_name),
   nrow(pheno_sub) == 332,
@@ -40,44 +38,73 @@ stopifnot(
 )
 
 # ---- 2. Covariates -------------------------------------------------------------
-cat("Missing values per candidate covariate (DCM + NF samples):\n")
-print(sapply(pheno_sub[, c("age", "gender", "race", "RIN", "TIN.median.", "Library.Pool")],
-             function(x) sum(is.na(x))))
+# 02-b: RNA-quality covariate. TIN.median.
+#   It has no missing values, RIN is missing for 6 samples
+quality_var <- "TIN.median."
 
-# TODO 02-b: Choose the RNA-quality covariate.
-#   - RIN: measured on the extracted RNA; missing for 6 of the 332 samples.
-#   - TIN.median.: transcript integrity computed from the aligned reads; no missing values.
-#   If you pick RIN, decide what to do with the 6 samples that lack it (drop them, or impute).
-quality_var <- stop("TODO 02-b: set quality_var to \"RIN\" or \"TIN.median.\"")
+# 02-c: Turn the categorical covariates into factors.
+pheno_sub$gender       <- factor(pheno_sub$gender)
+pheno_sub$race         <- factor(pheno_sub$race)
+pheno_sub$Library.Pool <- factor(pheno_sub$Library.Pool)
 
-# TODO 02-c: Turn the categorical covariates into factors (gender, race, Library.Pool)
-#   and check each with table(..., pheno_sub$etiology). All 12 library pools contain
-#   both DCM and NF samples, so pool is not confounded with disease.
-pheno_sub <- stop("TODO 02-c: convert gender, race and Library.Pool to factors")
+# Check each one against disease status. Every level should appear in both DCM and NF,
+# otherwise that variable is mixed up with disease and cannot be separated from it.
+cat("\ngender by etiology:\n");       print(table(pheno_sub$gender, pheno_sub$etiology))
+cat("\nrace by etiology:\n");         print(table(pheno_sub$race, pheno_sub$etiology))
+cat("\nLibrary.Pool by etiology:\n"); print(table(pheno_sub$Library.Pool, pheno_sub$etiology))
 
 # ---- 3. DGEList, expression filter, TMM normalization ---------------------------
-# TODO 02-d: Build the DGEList: DGEList(counts = count_sub, samples = pheno_sub, group = pheno_sub$etiology)
-# TODO 02-e: Remove lowly expressed genes with filterByExpr(dge, group = dge$samples$group).
-#   Defaults: min.count = 10, min.total.count = 15. Decide whether to keep the defaults.
-#   Then subset with dge[keep, , keep.lib.sizes = FALSE].
-# TODO 02-f: TMM normalization: calcNormFactors(dge)
-# TODO 02-g: Decide whether to keep only protein-coding genes HERE or later in step 04.
-#   Biotypes come from Open Targets: read_ot("target", c("id", "biotype")).
-#   Note: Ensembl v75 IDs that no longer exist will have no biotype.
-dge <- stop("TODO 02-d/e/f/g: build, filter and normalize the DGEList")
+# 02-d: Build the DGEList, edgeR's container for counts plus sample information.
+# The sample table gets the sample IDs as row names so rows and columns stay matched.
+sample_info <- as.data.frame(pheno_sub)
+rownames(sample_info) <- sample_info$sample_name
+dge <- DGEList(counts = count_sub, samples = sample_info, group = pheno_sub$etiology)
+
+# 02-e: Remove lowly expressed genes. DECISION: keep the filterByExpr defaults
+#  min.count = 10, min.total.count = 15
+keep <- filterByExpr(dge, group = dge$samples$group)
+dge <- dge[keep, , keep.lib.sizes = FALSE]     # recompute library sizes after filtering
+
+# 02-f: TMM normalization. Samples sequenced more deeply have bigger counts for the same
+#   biology. TMM computes a scaling factor per sample so samples can be compared.
+dge <- normLibSizes(dge)
 
 stopifnot(inherits(dge, "DGEList"), ncol(dge) == nrow(pheno_sub), all(dge$samples$norm.factors != 1))
 
 # ---- 4. QC plots ----------------------------------------------------------------
-# TODO 02-h: MDS plots of log-CPM (limma::plotMDS(cpm(dge, log = TRUE), ...)) colored by
-#   etiology, Library.Pool, gender and race. Save each, e.g.:
-#     png(file.path(PATHS$figures, "02_mds_etiology.png"), width = 1800, height = 1500, res = 250)
-#     plotMDS(...); dev.off()
-#   Look for: DCM vs NF separation (expected), clustering by pool (batch effect), outliers.
-stop("TODO 02-h: make and save the MDS plots")
+# 02-h: MDS plots. Each sample is a dot, and samples with similar expression sit close
+#   together.
+logcpm <- cpm(dge, log = TRUE)                 # log counts per million, good for plotting
+mds <- plotMDS(logcpm, plot = FALSE)           # plot = FALSE: only compute the coordinates
 
-# TODO 02-i: Outliers. If any sample sits far from all others in the MDS plots, decide
-#   whether to remove it, and record the sample ID and reason in the README.
+# Make one plot for a given sample column (etiology, Library.Pool, gender or race).
+make_mds_plot <- function(variable_name) {
+  groups <- factor(dge$samples[[variable_name]])
+  colors <- hcl.colors(nlevels(groups), "Dark 3")           # one color per group
+  # Neighbouring groups get different shapes, so similar colours (e.g. the 12 pools)
+  # can still be told apart: circle, triangle, square, diamond, repeating.
+  shape_id <- (seq_len(nlevels(groups)) - 1) %% 4 + 1
+  shapes   <- c(16, 17, 15, 18)[shape_id]
+  sizes    <- c(1, 1, 1, 1.4)[shape_id]                     # R draws the diamond smaller
+  png(file.path(PATHS$figures, paste0("02_mds_", variable_name, ".png")),
+      width = 2200, height = 1500, res = 250)
+  par(mar = c(5, 4, 4, 9))                                  # wide right margin for the legend
+  plot(mds$x, mds$y, col = colors[as.integer(groups)], pch = shapes[as.integer(groups)],
+       cex = sizes[as.integer(groups)],
+       xlab = "Leading logFC dim 1", ylab = "Leading logFC dim 2",
+       main = paste("MDS colored by", variable_name))
+  # Legend in the right margin, outside the plotting area, so it never covers points.
+  legend("topleft", inset = c(1.02, 0), xpd = TRUE, bty = "n",
+         legend = levels(groups), col = colors, pch = shapes, pt.cex = sizes, cex = 0.8)
+  dev.off()                                                 # finish and save the png
+}
+
+for (variable_name in c("etiology", "Library.Pool", "gender", "race")) {
+  make_mds_plot(variable_name)
+}
+
+# 02-i: Outliers: I'll see if there are any after plotting to make code to exclude them. Not too bad after generating the plots 
+# so I'll leave alone for now. 
 
 # ---- 5. Save ----------------------------------------------------------------------
 saveRDS(dge, file.path(PATHS$processed, "dge_filtered.rds"))

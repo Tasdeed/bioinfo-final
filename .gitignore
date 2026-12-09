@@ -27,3 +27,6 @@ data/raw/_tmp*/
 
 # macOS
 .DS_Store
+
+# Claude Code local settings
+.claude/

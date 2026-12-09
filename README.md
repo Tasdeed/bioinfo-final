@@ -10,8 +10,7 @@ This project looks for genes in dilated cardiomyopathy (DCM) that could be targe
   - DCM association / genetic support.
 - **Output:** a ranked table and figures of DE genes with their targetability score and known drug interactions.
 
-> **Status:** environment and data steps (00–01) are complete. Analysis steps 02–05 are
-> skeletons: each `TODO` marks an analysis decision still to be made (see the decision log).
+> **Status:** all steps (00–05) are complete; decisions are recorded in the decision log below.
 
 ## Reproducing the analysis step by step
 
@@ -92,7 +91,52 @@ the script again: finished files are kept, and each file is retried up to 6 time
 | 8. Open Targets annotation | `Rscript scripts/04_annotate_opentargets.R` | `results/tables/de_annotated_opentargets.csv`, `results/tables/id_loss_summary.csv` |
 | 9. Ranking and figures | `Rscript scripts/05_rank_targets_figures.R` | `results/tables/final_candidate_targets.csv`, `results/figures/05_*.png` |
 
-Expected checkpoints for steps 02–05: *to be filled in after the analysis is completed.*
+**Run time:** step 03 takes about 23 minutes on a single core (the sample-weight estimation in
+`voomLmFit` dominates). The other steps take well under a few minutes.
+
+Expected checkpoints:
+
+**Step 02**
+```
+  samples                          332
+  DCM_NF                           166 166
+  genes_in_counts                  57773
+  genes_kept                       19085
+  quality_covariate                TIN.median.
+  lib_size_range_M                 3.4 - 39.8
+```
+
+**Step 03**
+```
+  genes_tested                     19085
+  significant                      2675
+  up_in_DCM                        1709
+  down_in_DCM                      966
+  controls_ok                      5/5
+```
+
+**Step 04**
+```
+  de_genes_in                      19085
+  genes_annotated                  14489
+  ensembl_ids_lost                 768
+  ADRB1_ACE_approved_SM            yes
+```
+ID loss: 19,085 DE genes → 18,317 mapped to Open Targets (768 lost, 4.0%) → 14,489 protein-coding
+(3,828 non-coding or unannotated removed, 20.9% of mapped).
+
+**Step 05**
+```
+  final_candidates                 300
+  with_known_drug                  142
+  with_dcm_evidence                155
+  novel_no_evidence                145
+  top_5                            ESR1, PDE5A, ACE, SLC6A1, KCNC4
+  enrichment_OR                    2.18
+  enrichment_p                     0.0676
+```
+Gene funnel: 19,085 tested → 18,317 in Open Targets → 14,489 protein-coding → 1,909 significant →
+1,145 up in DCM → 300 small-molecule tractable.
 
 ## Data
 
@@ -123,20 +167,21 @@ repository; see [data/raw/README.md](data/raw/README.md) for details and attribu
 |---|---|---|---|
 | — | Annotation database | Open Targets 26.12 | One database (course guidance); covers tractability, known drugs and DCM genetic support, keyed by Ensembl ID |
 | — | Model covariates | age, sex, race, RNA quality, library pool | Known confounders; DCM patients and donors differ in age/sex/race mix |
-| 02-a | Sample subset / reference level | | |
-| 02-b | RNA-quality covariate (RIN vs TIN.median.) | | |
-| 02-e | Expression filter thresholds | | |
-| 02-g | Protein-coding restriction | | |
-| 02-i | Outlier samples removed | | |
-| 03-b | voom vs voomWithQualityWeights | | |
-| 03-c | eBayes vs treat | | |
-| 03-e | FDR / logFC cutoffs | | |
-| 04-a | Handling of unmapped Ensembl IDs | | |
-| 04-b | Targetability score definition | | |
-| 04-c | What counts as a known drug | | |
-| 04-d | DCM association use | | |
-| 05-a | Final filters | | |
-| 05-b | Ranking rule | | |
+| 02-a | Sample subset / reference level | DCM and NF only (332 samples); NF is the reference level | HCM and PPCM are out of scope; positive coefficient = higher in DCM |
+| 02-b | RNA-quality covariate (RIN vs TIN.median.) | TIN.median. | No missing values; RIN is missing for 6 samples |
+| 02-e | Expression filter thresholds | `filterByExpr` defaults (min.count 10, min.total.count 15) | Standard edgeR recommendation; keeps 19,085 of 57,773 genes |
+| 02-g | Protein-coding restriction | Applied in step 04 (after the Open Targets join), not in step 02 | Biotype comes from Open Targets; non-coding genes cannot be drugged as protein targets |
+| 02-i | Outlier samples removed | None | MDS plots showed no clear outliers |
+| 03-b | voom vs voomWithQualityWeights | `voomLmFit(sample.weights = TRUE)` | limma's recommended replacement; down-weights noisy samples. Slow (about 23 min, one core) but kept |
+| 03-c | eBayes vs treat | `eBayes`, with the fold-change cutoff applied afterwards | Standard moderated test; threshold set in 03-e |
+| 03-e | FDR / logFC cutoffs | BH FDR < 0.05 and abs(log2FC) ≥ log2(1.5) | Set before looking at results. The fold-change rule removes many highly significant but small effects (2,675 significant genes) |
+| 04-a | Handling of unmapped Ensembl IDs | Counted and listed, then dropped; non-protein-coding genes also dropped | 768 IDs (4.0%) have no Open Targets match (likely retired since Ensembl v75); drugs target proteins |
+| 04-b | Targetability score definition | Best true small-molecule bucket, 8 (Approved Drug) down to 1 (Druggable Family), 0 = none | Small-molecule modality only; ordinal evidence strength from Open Targets |
+| 04-c | What counts as a known drug | Any drug-target pair at a stage in APPROVAL … PRECLINICAL | WITHDRAWAL and UNKNOWN excluded; action types attached from mechanism-of-action data |
+| 04-d | DCM association use | Max score across DCM and its 81 subtypes, kept as columns (genetic and overall), not a filter | Genetic evidence is sparse (231 of 14,489 genes), so filtering would remove most candidates |
+| 05-a | Final filters | Significant, up in DCM, small-molecule score ≥ 4 | Small-molecule drugs are mostly inhibitors, so up-regulated targets are the simple case (down-regulated genes, where agonists could help, are not considered); cutoff at the middle of the 0–8 scale |
+| 05-b | Ranking rule | Targetability score, then DCM genetic score, then adjusted p-value; DCM evidence kept as a Y/N flag, not a filter | Keeps novel candidates with no DCM link in Open Targets (145 of 300) alongside supported ones (155) |
+| 05-c | Enrichment test | Fisher's exact test: significant genes with vs without DCM genetic support, tractable (score ≥ 4) or not | Tests whether genetic support is linked to tractability: 11/23 vs 559/1,886 tractable, OR 2.18, p = 0.068. A suggestive trend, not significant; only 23 genes in the group |
 
 ## Repository layout
 

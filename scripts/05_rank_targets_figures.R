@@ -65,7 +65,10 @@ top10 <- head(final_table, 10)
 p <- ggplot(annotated, aes(x = logFC, y = -log10(adj.P.Val), colour = category)) +
   geom_point(alpha = 0.4, size = 0.8) +
   geom_text_repel(data = top10, aes(x = logFC, y = -log10(adj.P.Val), label = approvedSymbol),
-                  inherit.aes = FALSE, size = 3, max.overlaps = Inf) +
+                  inherit.aes = FALSE, size = 3, max.overlaps = Inf,
+                  min.segment.length = 0, segment.color = "black", segment.size = 0.3,
+                  box.padding = 1.2, point.padding = 0.3, force = 8, max.iter = 100000,
+                  nudge_y = 6, seed = 1) +
   scale_colour_manual(values = c("Not significant" = "grey70", "Significant" = "steelblue",
                                  "Significant + tractable" = "red3")) +
   labs(x = "log2 fold change (DCM / NF)", y = "-log10 adjusted p-value", colour = NULL) +

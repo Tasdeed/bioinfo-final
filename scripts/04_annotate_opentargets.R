@@ -5,9 +5,6 @@
 # Input:   results/tables/de_all.csv (step 03), data/raw/opentargets/* (step 01)
 # Output:  results/tables/de_annotated_opentargets.csv, results/tables/id_loss_summary.csv,
 #          results/tables/id_loss_<step>.csv
-#
-# SKELETON: replace each stop("TODO ...") with your code; record decisions in the README.
-# Also implement report_id_loss() in scripts/utils.R (TODO utils-a) before running this.
 # Always read OT tables with read_ot() (see the warning in scripts/utils.R).
 
 source("scripts/utils.R")
@@ -28,59 +25,88 @@ moa    <- read_ot("drug_mechanism_of_action", c("chemblIds", "targets", "mechani
 assoc  <- read_tsv(file.path(PATHS$ot, "dcm_associations.tsv"), show_col_types = FALSE)
 
 # ---- 1. Map DE genes to Open Targets targets -----------------------------------------
-# TODO 04-a: left_join(de, target, by = c(gene_id = "id")) and log the mapping loss:
-#     loss <- list()
-#     loss[[1]] <- report_id_loss(de$gene_id, intersect(de$gene_id, target$id), "DE genes -> OT target")
-#   Genes lost here are mostly Ensembl v75 (2014) IDs that were retired or merged since.
-#   Decide whether to drop them or keep them with empty annotations, and whether to
-#   restrict to biotype == "protein_coding" here (if you didn't in step 02).
-annot <- stop("TODO 04-a: join DE results to the OT target table and report ID loss")
+# 04-a: Join DE genes to the target table, then keep only mapped protein-coding genes
+# Non-coding genes are dropped because drugs target proteins
+loss <- list()
+annot <- left_join(de, target, by = c(gene_id = "id"))
+loss[[1]] <- report_id_loss(de$gene_id, intersect(de$gene_id, target$id), "DE genes -> OT target")
+
+ids_before_biotype <- annot$gene_id[!is.na(annot$approvedSymbol)]   # only genes that mapped in step 1
+annot <- annot[annot$biotype %in% "protein_coding", ]    # %in% is FALSE for missing biotypes
+loss[[2]] <- report_id_loss(ids_before_biotype, annot$gene_id, "OT target -> protein-coding")
 
 # ---- 2. Small-molecule (SM) tractability -> targetability score ------------------------
-# `tract` has one row per (targetId, modality, category) with value TRUE/FALSE.
-# SM categories in release 26.12, from strongest to weakest evidence:
+# From strongest to weakest evidence:
 sm_buckets <- c("Approved Drug", "Advanced Clinical", "Phase 1 Clinical",
                 "Structure with Ligand", "High-Quality Ligand", "High-Quality Pocket",
                 "Med-Quality Pocket", "Druggable Family")
-# TODO 04-b: Define the targetability score. Options:
-#   - ordinal: score of the best TRUE bucket (e.g. 8 = Approved Drug ... 1 = Druggable Family, 0 = none)
-#   - tiers: clinical (first 3) / discovery precedence (next 3) / predicted (last 2) / none
-#   - count of TRUE SM buckets
-#   Also decide whether other modalities (AB = antibody, PR = PROTAC, OC = other clinical)
-#   should count; the proposal focuses on small molecules.
-#   Result: one row per targetId with sm_best_bucket and sm_score.
-sm_score <- stop("TODO 04-b: compute the small-molecule targetability score per target")
+
+# 04-b: Score = strength of the best TRUE small-molecule bucket (8 = Approved Drug ... 1 = Druggable
+# Family, 0 = none). Only small molecules count
+cat("SM categories found in the data (should match sm_buckets):\n")
+print(unique(tract$category[tract$modality == "SM"]))
+
+sm_true <- tract[tract$modality == "SM" & tract$value, ]
+sm_true <- sm_true[sm_true$category %in% sm_buckets, ]
+sm_true$sm_score <- length(sm_buckets) - match(sm_true$category, sm_buckets) + 1
+
+sm_score <- sm_true |>
+  group_by(targetId) |>
+  summarise(sm_score = max(sm_score))
+sm_score$sm_best_bucket <- sm_buckets[length(sm_buckets) - sm_score$sm_score + 1]
 
 # ---- 3. Known drugs ---------------------------------------------------------------------
-# `clin`: one row per (drug, target) with maxClinicalStage in
-#   APPROVAL, PHASE_4, PREAPPROVAL, PHASE_3, PHASE_2_3, PHASE_2, PHASE_1_2, PHASE_1,
-#   IND, PRECLINICAL, WITHDRAWAL, UNKNOWN.
-# `drugs`: drug names (join clin$drugId to drugs$id).
-# `moa`: actionType per drug and target (INHIBITOR, AGONIST, ...). Both are list columns;
-#   unnest them (tidyr::unnest_longer) before joining.
-# TODO 04-c: Summarise per targetId: whether any known drug exists (and which stages count
-#   as "known": e.g. drop WITHDRAWAL/UNKNOWN?), number of drugs, best stage, a short list of
-#   drug names, and optionally the action types. Action type matters: for a gene that is UP
-#   in DCM you would want an inhibitor/antagonist, for a DOWN gene an agonist/activator.
-known_drugs <- stop("TODO 04-c: summarise known drugs per target")
+# 04-c: A "known drug" is any drug-target pair with a stage in stage_order
+# WITHDRAWAL and UNKNOWN are left out
+stage_order <- c("APPROVAL", "PHASE_4", "PREAPPROVAL", "PHASE_3", "PHASE_2_3",
+                 "PHASE_2", "PHASE_1_2", "PHASE_1", "IND", "PRECLINICAL")
+
+clin2 <- clin[clin$maxClinicalStage %in% stage_order, ]
+clin2 <- left_join(clin2, drugs[, c("id", "name")], by = c(drugId = "id"))
+
+# Action type (inhibitor, agonist, ...) per drug and target. Attach to our table eventualy to see what drugs we may have already
+moa_actions <- moa |>
+  unnest_longer(targets) |>
+  unnest_longer(chemblIds) |>
+  group_by(chemblIds, targets) |>
+  summarise(action_types = paste(unique(actionType), collapse = "; "), .groups = "drop")
+names(moa_actions)[names(moa_actions) == "chemblIds"] <- "drugId"
+names(moa_actions)[names(moa_actions) == "targets"]   <- "targetId"
+clin2 <- left_join(clin2, moa_actions, by = c("drugId", "targetId"))
+
+known_drugs <- clin2 |>
+  group_by(targetId) |>
+  summarise(
+    n_drugs      = n_distinct(drugId),
+    best_stage   = stage_order[min(match(maxClinicalStage, stage_order))],
+    drug_names   = paste(head(unique(name[!is.na(name)]), 5), collapse = "; "),
+    action_types = paste(unique(na.omit(action_types)), collapse = "; ")
+  )
 
 # ---- 4. DCM association / genetic support ---------------------------------------------------
-# `assoc`: Open Targets direct associations for DCM (MONDO_0005021) and its 81 subtypes
-#   (e.g. "dilated cardiomyopathy 1A"). aggregationType "overall" = overall score;
-#   "datatypeId" rows give one score per evidence type in aggregationValue
-#   (genetic_association, literature, animal_model, rna_expression, known_drug, ...).
-# TODO 04-d: Decide: parent term only, or max across subtypes? Overall score, or
-#   genetic_association only (the "genetic support" in the proposal)? Used as a filter in
-#   step 05, or only reported as a column? Result: one row per targetId.
-dcm_support <- stop("TODO 04-d: summarise DCM association per target")
+# 04-d: Take the highest score across DCM and all its subtypes. "dcm_genetic_score" is
+# genetic evidence only and the overall score is combined with other columns (not extracted here)
+print(names(assoc))
+
+genetic <- assoc[assoc$aggregationType == "datatypeId" & assoc$aggregationValue == "genetic_association", ]
+overall <- assoc[assoc$aggregationType == "overall", ]
+
+dcm_genetic <- genetic |> group_by(targetId) |> summarise(dcm_genetic_score = max(associationScore))
+dcm_overall <- overall |> group_by(targetId) |> summarise(dcm_overall_score = max(associationScore))
+dcm_support <- full_join(dcm_genetic, dcm_overall, by = "targetId")
 
 # ---- 5. Combine and save ----------------------------------------------------------------------
-# TODO 04-e: Join sm_score, known_drugs and dcm_support onto `annot` (one row per DE gene),
-#   calling report_id_loss() where genes can drop out, and fill "no data" with 0 / FALSE
-#   where that is the right meaning. Then build the loss summary:
-#     id_loss <- bind_rows(loss)
-annotated <- stop("TODO 04-e: combine annotations into one table")
-id_loss   <- stop("TODO 04-e: combine the report_id_loss() rows")
+# 04-e: Left joins keep every gene, so no genes are lost here. Missing means "no data":
+# score 0, bucket "none", no drugs
+annotated <- annot |>
+  left_join(sm_score,    by = c(gene_id = "targetId")) |>
+  left_join(known_drugs, by = c(gene_id = "targetId")) |>
+  left_join(dcm_support, by = c(gene_id = "targetId")) |>
+  replace_na(list(sm_score = 0, sm_best_bucket = "none", n_drugs = 0,
+                  dcm_genetic_score = 0, dcm_overall_score = 0))
+annotated$has_known_drug <- annotated$n_drugs > 0
+
+id_loss <- bind_rows(loss)
 
 stopifnot(nrow(annotated) == length(unique(annotated$gene_id)))   # one row per gene
 write_csv(annotated, file.path(PATHS$tables, "de_annotated_opentargets.csv"))
@@ -97,5 +123,5 @@ stopifnot(nrow(pos) == 2)
 checkpoint("04_annotate_opentargets",
   de_genes_in           = nrow(de),
   genes_annotated       = nrow(annotated),
-  ensembl_ids_lost      = id_loss[[2]][1],   # adjust to the column names you return
+  ensembl_ids_lost      = id_loss$n_lost[1],
   ADRB1_ACE_approved_SM = "yes")

@@ -13,7 +13,9 @@ This project looks for genes in dilated cardiomyopathy (DCM) that could be targe
 ## Reproducing the analysis step by step
 
 Every step is a separate script, run by hand **from the repository root**, in order.
-Each script ends by printing a `CHECKPOINT` block. Compare it with the expected values below.
+Each script ends by printing a `CHECKPOINT` block. Compare it with the expected values below
+NOTE: STEP 3 CAN TAKE 20+ MINUTES ON COCALC. Files needed for later (if unable to run step 3) steps are located in /home/user/P00_Final_Project_Data/bioinfo-final/results/tables/de_all.csv. 
+Other outputs for that step (not needed for later steps) are located in /home/user/P00_Final_Project_Data/bioinfo-final/results/figures/03_volcano.png, /home/user/P00_Final_Project_Data/bioinfo-final/results/figures/03_voom_mean_variance.png, and /home/user/P00_Final_Project_Data/bioinfo-final/data/processed. 
 
 ### 1. Install R
 

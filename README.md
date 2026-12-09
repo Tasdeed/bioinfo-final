@@ -84,7 +84,7 @@ Expected checkpoint:
 ```
 
 If an Open Targets download fails (the EBI server sometimes refuses connections), just run
-the script again: finished files are kept, and each file is retried up to 6 times.
+the script again: finished files are kept, and each file is retried up to 6 times. (max 5-10min)
 
 ### 6–9. Analysis
 
